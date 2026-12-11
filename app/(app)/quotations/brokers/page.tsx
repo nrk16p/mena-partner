@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useSession } from "next-auth/react"
 import { confirm, prompt } from "@/components/ui/confirm"
-import { UserPlus, ArrowLeft, Check, X, RotateCcw, ExternalLink, Copy } from "lucide-react"
+import { UserPlus, ArrowLeft, Check, X, RotateCcw, ExternalLink, Copy, Download } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { BROKER_STATUS_LABEL, centerLabel, type BrokerStatus } from "@/lib/broker-application"
@@ -184,7 +184,11 @@ export default function BrokerApplicationsPage() {
                         <div key={i} className="contents text-xs"><dt className="text-zinc-400">{thDate(t.at)}</dt><dd className="text-zinc-500">{t.action} · {t.by}</dd></div>
                       ))}
                     </dl>
-                    <div className="flex md:flex-col gap-2 md:min-w-[150px]">
+                    <div className="flex flex-wrap md:flex-col gap-2 md:min-w-[150px]">
+                      <a href={`/api/quotations/brokers/${a._id}/export`} download
+                        className="inline-flex items-center justify-center gap-1 h-9 px-3 text-sm font-medium rounded-md border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
+                        <Download className="w-4 h-4" /> ดาวน์โหลด PDF
+                      </a>
                       {a.status !== "approved" && (
                         <Button disabled={busy} onClick={() => review(a, "approved")} className="bg-emerald-600 hover:bg-emerald-700 text-white">
                           <Check className="w-4 h-4 mr-1" /> อนุมัติ
