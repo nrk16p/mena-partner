@@ -517,7 +517,7 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
             <div className="text-xs bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 px-3 py-2 rounded-lg">
               นำเข้าสำเร็จ {result.upserted} แถว
               {result.skipped > 0 && ` · ข้าม ${result.skipped} แถว (ไม่มีชื่อ หรือชื่อซ้ำ)`}
-              {!!result.duplicates?.length && <span className="block text-xs">ชื่อซ้ำในระบบ: {result.duplicates.join(", ")}</span>}
+              {!!result.duplicates?.length && <span className="block text-xs">ชื่อหรือเลขบัตรซ้ำในระบบ: {result.duplicates.join(", ")}</span>}
             </div>
           )}
           {error && (

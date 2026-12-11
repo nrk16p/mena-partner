@@ -47,8 +47,8 @@ export async function POST(req: NextRequest) {
     if (!firstName || !lastName) { skipped++; continue }
 
     const staffCode = parseStr(row["รหัสพนักงาน"])
-    // ชื่อซ้ำกับคนอื่นในระบบ (ไม่ใช่แถวรหัสเดียวกันที่กำลังอัปเดต) → ข้าม
-    if (await findDuplicateDriver(coll, firstName, lastName, staffCode ? { staffCode: { $ne: staffCode } } : {})) {
+    // ชื่อหรือเลขบัตรซ้ำกับคนอื่นในระบบ (ไม่ใช่แถวรหัสเดียวกันที่กำลังอัปเดต) → ข้าม
+    if (await findDuplicateDriver(coll, firstName, lastName, staffCode ? { staffCode: { $ne: staffCode } } : {}, parseStr(row["เลขบัตรประชาชน"]))) {
       skipped++; duplicates.push(`${firstName} ${lastName}`); continue
     }
 

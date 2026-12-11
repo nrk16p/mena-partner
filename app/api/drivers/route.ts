@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
 
   const now = new Date()
   const client = await clientPromise
-  const dup = await findDuplicateDriver(client.db(DB).collection(COLL), body.firstName, body.lastName)
+  const dup = await findDuplicateDriver(client.db(DB).collection(COLL), body.firstName, body.lastName, {}, body.nationalId)
   if (dup) return NextResponse.json({ error: duplicateDriverMessage(dup) }, { status: 409 })
   const result = await client.db(DB).collection(COLL).insertOne({
     prefix:       body.prefix?.trim() || "นาย",
