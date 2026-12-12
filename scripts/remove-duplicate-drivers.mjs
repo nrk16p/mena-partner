@@ -3,7 +3,7 @@
  * remove-duplicate-drivers.mjs
  * ลบแถวพนักงานขับรถที่คีย์ซ้ำ (รหัสพนักงาน + รหัสสัญญาเดียวกัน) — ผู้ใช้เลือกแถวที่เก็บไว้ 2026-12-13
  *
- *   MTM167  เก็บ …a1f567 (วันเกิดถูก 1993-04-25)   ลบ …8a94fb (คีย์ซ้ำ 11 ธ.ค. วันเกิดผิด 2036)
+ *   MTM167  เก็บ …8a94fb (คีย์ใหม่ 11 ธ.ค. เอกสาร/วันเริ่มงานชุดใหม่) + แก้วันเกิดเป็น 1993-04-25   ลบ …a1f567 (แถวเก่า)
  *   MTM172  เก็บ …7219e0 (active)                  ลบ …a1f56b (inactive)
  *
  * ช่องที่แถวที่เก็บยังว่าง แต่แถวที่จะลบมีค่า → ยกค่ามาใส่แถวที่เก็บก่อนลบ (ไม่ทับช่องที่มีค่าอยู่แล้ว)
@@ -41,7 +41,7 @@ const STAMP   = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)
 
 /** คู่ที่จะจัดการ — ระบุด้วยรหัสพนักงาน + 6 ตัวท้ายของ _id (กันลบผิดแถว) */
 const PAIRS = [
-  { staffCode: "MTM167", keep: "a1f567", remove: "8a94fb" },
+  { staffCode: "MTM167", keep: "8a94fb", remove: "a1f567", set: { birthDate: "1993-04-25" } },   // 2036 = คีย์ปีผิด
   { staffCode: "MTM172", keep: "7219e0", remove: "a1f56b" },
 ]
 const SKIP = new Set(["_id", "createdAt", "updatedAt"])
@@ -67,6 +67,10 @@ try {
     for (const f of b.filledFields ?? []) {
       if (APPLY) await drivers.updateOne({ _id: new ObjectId(f._id) }, { $unset: Object.fromEntries(f.fields.map((k) => [k, ""])) })
       console.log(`   แถวที่เก็บ …${f._id.slice(-6)} ${APPLY ? "ถอนช่องที่ยกมาแล้ว" : "จะถอนช่องที่ยกมา"}: ${f.fields.join(", ")}`)
+    }
+    for (const f of b.fixedFields ?? []) {
+      if (APPLY) await drivers.updateOne({ _id: new ObjectId(f._id) }, { $set: Object.fromEntries(Object.entries(f.fix).map(([k, v]) => [k, v.from])) })
+      console.log(`   แถวที่เก็บ …${f._id.slice(-6)} ${APPLY ? "คืนค่าเดิมแล้ว" : "จะคืนค่าเดิม"}: ${Object.keys(f.fix).join(", ")}`)
     }
     for (const c of b.relinkedContracts) {
       if (APPLY) await contracts.updateOne({ _id: new ObjectId(c._id) }, { $set: { driverId: c.driverId } })
@@ -95,7 +99,10 @@ try {
     const lost = Object.keys(remove).filter((k) => !SKIP.has(k) && !empty(remove[k]) && JSON.stringify(remove[k]) !== JSON.stringify(keep[k]))
     if (!lost.length) console.log("   ข้อมูลในแถวที่จะลบ มีครบในแถวที่เก็บแล้ว")
     const fill = {}
+    const fix = {}
+    for (const [k, v] of Object.entries(p.set ?? {})) if (keep[k] !== v) { fix[k] = { from: keep[k] ?? null, to: v }; console.log(`   แก้ค่า: ${k.padEnd(14)} ${show(keep[k])} → ${show(v)}`) }
     for (const k of lost) {
+      if (k in fix) continue
       if (empty(keep[k]) && k !== "status") { fill[k] = remove[k]; console.log(`   ยกมาใส่: ${k.padEnd(14)} ${show(remove[k])}`) }
       else console.log(`   ค่าไม่ตรงกัน (ใช้ของแถวที่เก็บ): ${k.padEnd(14)} ลบ=${show(remove[k])}  ·  เก็บ=${show(keep[k])}`)
     }
@@ -106,13 +113,14 @@ try {
       ? `   สัญญาที่ชี้มาแถวที่จะลบ: ${linked.map((c) => c.contractCode).join(", ")} → จะย้ายไปชี้แถวที่เก็บ`
       : "   ไม่มีสัญญาชี้มาแถวที่จะลบ")
     console.log("")
-    plan.push({ keep, remove, linked, fill })
+    plan.push({ keep, remove, linked, fill, fix })
   }
 
   const backupDir = resolve(ROOT, "backups", `driver-dedupe-${STAMP}`)
   mkdirSync(backupDir, { recursive: true })
   writeFileSync(resolve(backupDir, "driver-dedupe.json"), JSON.stringify({
     removedDrivers: plan.map((x) => ({ ...x.remove, _id: String(x.remove._id) })),
+    fixedFields: plan.filter((x) => Object.keys(x.fix).length).map((x) => ({ _id: String(x.keep._id), fix: x.fix })),
     filledFields: plan.filter((x) => Object.keys(x.fill).length).map((x) => ({ _id: String(x.keep._id), fields: Object.keys(x.fill) })),
     relinkedContracts: plan.flatMap((x) => x.linked.map((c) => ({ _id: String(c._id), contractCode: c.contractCode, driverId: c.driverId }))),
   }, null, 1))
@@ -124,9 +132,10 @@ try {
   console.log("")
   for (const x of plan) {
     for (const c of x.linked) await contracts.updateOne({ _id: c._id }, { $set: { driverId: String(x.keep._id) } })
-    if (Object.keys(x.fill).length) await drivers.updateOne({ _id: x.keep._id }, { $set: { ...x.fill, updatedAt: new Date() } })
+    const $set = { ...x.fill, ...Object.fromEntries(Object.entries(x.fix).map(([k, v]) => [k, v.to])) }
+    if (Object.keys($set).length) await drivers.updateOne({ _id: x.keep._id }, { $set: { ...$set, updatedAt: new Date() } })
     const r = await drivers.deleteOne({ _id: x.remove._id })
-    console.log(`${x.remove.staffCode}  ยกข้อมูล ${Object.keys(x.fill).length} ช่อง · ย้ายสัญญา ${x.linked.length} ใบ · ลบแถวซ้ำ ${r.deletedCount} แถว`)
+    console.log(`${x.remove.staffCode}  แก้ค่า ${Object.keys(x.fix).length} ช่อง · ยกข้อมูล ${Object.keys(x.fill).length} ช่อง · ย้ายสัญญา ${x.linked.length} ใบ · ลบแถวซ้ำ ${r.deletedCount} แถว`)
   }
   console.log("\nตรวจซ้ำหลังเขียน:")
   for (const p of PAIRS) {
