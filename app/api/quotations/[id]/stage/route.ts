@@ -3,7 +3,7 @@ import { ObjectId } from "mongodb"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import clientPromise from "@/lib/mongo"
-import { moveStage, holdDeal, resumeDeal, closeLost, attachFile, saveFields, getDeal, type Actor, setLossReason } from "@/lib/deal-actions"
+import { moveStage, holdDeal, resumeDeal, closeLost, attachFile, saveFields, getDeal, type Actor, setLossReason, extendDeal } from "@/lib/deal-actions"
 import { checkAdvance, screeningChecklist, type DealFields } from "@/lib/deal-stage"
 import { listLossReasons, reasonsForStage } from "@/lib/loss-reason"
 import { QUOTE_COLL } from "@/lib/quotation"
@@ -44,7 +44,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
   })
 }
 
-/** POST — action: advance | move | hold | resume | close | reason | fields | attach */
+/** POST — action: advance | move | hold | resume | close | reason | extend | fields | attach */
 export async function POST(req: NextRequest, { params }: Ctx) {
   const { id } = await params
   const session = await getServerSession(authOptions)
@@ -93,6 +93,9 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     case "reason":
       result = await setLossReason(db, id, actor, String(b.lossReasonId ?? ""), b.lossNote)
       break
+    case "extend":
+      result = await extendDeal(db, id, actor, b.note ? String(b.note).trim().slice(0, 300) : undefined)
+      break
     case "fields":
       result = await saveFields(db, id, actor, (b.fields ?? {}) as Record<string, unknown>)
       break
@@ -114,7 +117,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     { $set: { updatedBy: { email: session.user.email, name: (session.user.name ?? "").trim() || session.user.email.split("@")[0], at: new Date().toISOString() } } },
   )
   // ขยับขั้น/พัก/ปิดดีล = รถติดจองเปลี่ยน → หน้า /trucks ต้องอัปเดต (รถติดจองไม่โชว์)
-  if (["advance", "move", "skip", "hold", "resume", "close"].includes(b.action)) revalidatePublicTrucks()
+  if (["advance", "move", "skip", "hold", "resume", "close", "extend"].includes(b.action)) revalidatePublicTrucks()
   const deal = await getDeal(db, id)
   return NextResponse.json({ ok: true, deal: { ...deal, _id: String(deal?._id) } })
 }

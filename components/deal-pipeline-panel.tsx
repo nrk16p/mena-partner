@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useSession } from "next-auth/react"
 import { ArrowLeft, ArrowRight, PauseCircle, PlayCircle, XCircle, Upload, Check, SkipForward } from "lucide-react"
-import { prompt } from "@/components/ui/confirm"
-import { PHASES, STAGES, STAGE_LABEL, STATUS_LABEL, PHASE_COLOR, type Stage } from "@/lib/deal-stage"
+import { confirm, prompt } from "@/components/ui/confirm"
+import { PHASES, STAGES, STAGE_LABEL, STATUS_LABEL, PHASE_COLOR, EXTEND_DAYS, type Stage } from "@/lib/deal-stage"
 
 /**
  * ไปป์ไลน์บนหน้าดีล — แยกเป็น 3 ส่วนให้หน้าเว็บจัดวางเองได้
@@ -32,6 +32,10 @@ export interface DealForPanel {
   lossReasonLabel?: string
   lossNote?: string
   lostAtStage?: string
+  lastActivityAt?: string
+  /** แอดมินต่ออายุดีลไว้ — ครบวันนี้แล้วยังเงียบ ระบบปิดอีกรอบ */
+  quietExtendedAt?: string
+  quietExtendedUntil?: string
   screening?: Record<string, unknown>
   quotationSentAt?: string
   viewingDate?: string
@@ -258,6 +262,11 @@ export function DealNextStep({ deal, info, busy, err, act, attach }: {
   const isAdmin = ["admin", "superadmin"].includes((session?.user as { role?: string } | undefined)?.role ?? "")
   const prevStage = STAGES[STAGES.indexOf(active as Stage) - 1] as Stage | undefined
   const canGoBack = isAdmin && !onHold && !closed && !!prevStage
+  // ดีลที่แอดมินต่ออายุไว้ และยังไม่มีใครขยับอะไรหลังจากนั้น → บอกวันครบกำหนดให้เซลล์เห็น
+  const extendedUntil = !closed && deal.quietExtendedUntil && deal.quietExtendedAt
+    && (!deal.lastActivityAt || deal.lastActivityAt <= deal.quietExtendedAt)
+    ? new Date(deal.quietExtendedUntil).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit", timeZone: "Asia/Bangkok" })
+    : ""
 
   const input = "h-[38px] w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 text-sm"
 
@@ -267,6 +276,12 @@ export function DealNextStep({ deal, info, busy, err, act, attach }: {
         <div className="rounded-xl border border-amber-300 bg-[#FFFCEB] dark:bg-amber-950/20 px-4 py-3 text-sm">
           <p className="font-semibold text-[#7A4E00] dark:text-amber-300">พักติดตามอยู่ · ขั้นเดิม {STAGE_LABEL[active as Stage]}</p>
           <p className="text-zinc-600 dark:text-amber-200/80 mt-0.5">{deal.holdReason} · ติดตามอีกที {deal.nextFollowUpDate}</p>
+        </div>
+      )}
+      {extendedUntil && (
+        <div className="rounded-xl border border-[#D4A72C] bg-[#FFFCEB] dark:bg-amber-950/20 px-4 py-3 text-sm">
+          <p className="font-semibold text-[#7A4E00] dark:text-amber-300">ต่ออายุไว้ถึง {extendedUntil}</p>
+          <p className="text-zinc-600 dark:text-amber-200/80 mt-0.5">ถ้าไม่มีความเคลื่อนไหวจนถึงวันนั้น ระบบจะปิดดีลอีกรอบ</p>
         </div>
       )}
       {closed && (
@@ -282,10 +297,25 @@ export function DealNextStep({ deal, info, busy, err, act, attach }: {
               )}
             </div>
             {info.needsRealReason && (
-              <button onClick={() => setDialog("reason")} disabled={busy}
-                className="h-[38px] shrink-0 inline-flex items-center gap-1.5 px-3.5 rounded-lg border border-[#D4A72C] text-[#7A4E00] dark:text-amber-300 text-[13px] font-semibold bg-white dark:bg-zinc-900">
-                ระบุเหตุผลจริง
-              </button>
+              <div className="flex gap-2 flex-wrap">
+                {isAdmin && (
+                  <button disabled={busy}
+                    onClick={async () => {
+                      const ok = await confirm({
+                        title: `ต่ออายุดีลนี้ ${EXTEND_DAYS} วัน?`,
+                        description: `ดีลจะกลับไปขั้น ${STATUS_LABEL[(deal.lostAtStage ?? "LEAD") as Stage]} ถ้าไม่มีความเคลื่อนไหวอีก ${EXTEND_DAYS} วัน ระบบจะปิดให้อีกรอบ ระบบบันทึกว่าใครกดต่ออายุ`,
+                      })
+                      if (ok) await act({ action: "extend" })
+                    }}
+                    className="h-[38px] shrink-0 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-[#031B14] text-[#E7C86E] text-[13px] font-semibold">
+                    ต่ออายุ {EXTEND_DAYS} วัน
+                  </button>
+                )}
+                <button onClick={() => setDialog("reason")} disabled={busy}
+                  className="h-[38px] shrink-0 inline-flex items-center gap-1.5 px-3.5 rounded-lg border border-[#D4A72C] text-[#7A4E00] dark:text-amber-300 text-[13px] font-semibold bg-white dark:bg-zinc-900">
+                  ระบุเหตุผลจริง
+                </button>
+              </div>
             )}
           </div>
           {err && <p className="mt-2 text-sm text-red-600">{err}</p>}

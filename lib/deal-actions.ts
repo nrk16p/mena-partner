@@ -1,6 +1,6 @@
 import "server-only"
 import { ObjectId, type Db } from "mongodb"
-import { checkTransition, isOpen, isStage, stageIndex, statusOfStage, STAGE_LABEL, type DealFields, type Stage } from "@/lib/deal-stage"
+import { checkTransition, EXTEND_DAYS, isOpen, isStage, stageIndex, statusOfStage, STAGE_LABEL, type DealFields, type Stage } from "@/lib/deal-stage"
 import { listLossReasons, reasonsForStage } from "@/lib/loss-reason"
 
 /**
@@ -171,6 +171,42 @@ export async function setLossReason(
     $push: { timeline: { $each: [{ at: now(), by: actor.email, action: `ระบุเหตุผลจริง: ${reason.label}`, ...(lossNote ? { note: lossNote } : {}) }] } },
   })
   await writeHistory(db, id, "CLOSED_LOST", "CLOSED_LOST", actor.email, `ระบุเหตุผลจริง: ${reason.label}`)
+  return { ok: true }
+}
+
+/**
+ * ต่ออายุดีลที่ระบบปิดเพราะเงียบเกิน 30 วัน (ฝ่ายขายขอ 2026-12-14) — แอดมินเท่านั้น
+ * เปิดดีลกลับขั้นเดิม ให้เวลาอีก EXTEND_DAYS วัน · ถ้ายังเงียบจนครบ ระบบปิดให้อีกรอบ · กดซ้ำได้ ทุกครั้งเก็บ log
+ * log 3 ที่: extensions บนดีล (ใคร เมื่อไหร่ ถึงวันไหน) · timeline · deal_stage_history
+ */
+export async function extendDeal(db: Db, id: string, actor: Actor, note?: string): Promise<ActionResult> {
+  if (!actor.isAdmin) return { ok: false, error: "ต่ออายุดีลได้เฉพาะแอดมิน" }
+  const deal = await getDeal(db, id)
+  if (!deal) return { ok: false, error: "ไม่พบดีล" }
+  if (String(deal.stage) !== "CLOSED_LOST") return { ok: false, error: "ต่ออายุได้เฉพาะดีลที่ปิดไปแล้ว" }
+
+  const reasons = await listLossReasons(db)
+  const current = reasons.find((r) => String(r._id) === String(deal.lossReasonId))
+  if (!current?.isSystem) return { ok: false, error: "ต่ออายุได้เฉพาะดีลที่ระบบปิดให้เพราะค้างเกิน 30 วัน" }
+
+  const back: Stage = isStage(deal.lostAtStage) ? deal.lostAtStage : "LEAD"
+  const at = now()
+  const until = new Date(new Date(at).getTime() + EXTEND_DAYS * 86400000).toISOString()
+  const untilDay = until.slice(0, 10)
+  const status = statusOfStage(back)
+  await update(db, id, {
+    $set: {
+      stage: back, stageEnteredAt: at, lastActivityAt: at, updatedAt: at,
+      quietExtendedAt: at, quietExtendedUntil: until,
+      ...(status ? { status } : {}),
+    },
+    $unset: { lostAtStage: "", lossReasonId: "", lossReasonLabel: "", lossNote: "", lostAt: "" },
+    $push: {
+      extensions: { $each: [{ at, by: actor.email, days: EXTEND_DAYS, until, closedAt: deal.lostAt ?? null, ...(note ? { note } : {}) }] },
+      timeline: { $each: [{ at, by: actor.email, action: `ต่ออายุดีล ${EXTEND_DAYS} วัน (ถึง ${untilDay}) → กลับขั้น ${STAGE_LABEL[back]}`, ...(note ? { note } : {}) }] },
+    },
+  })
+  await writeHistory(db, id, "CLOSED_LOST", back, actor.email, `ต่ออายุ ${EXTEND_DAYS} วัน ถึง ${untilDay}${note ? `: ${note}` : ""}`)
   return { ok: true }
 }
 

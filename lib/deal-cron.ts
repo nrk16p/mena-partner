@@ -1,6 +1,6 @@
 import "server-only"
 import type { Db } from "mongodb"
-import { AUTO_CLOSE_DAYS, DAYS_TO_COMPLETE, isStage, STAGE_LABEL, type Stage } from "@/lib/deal-stage"
+import { AUTO_CLOSE_DAYS, DAYS_TO_COMPLETE, isQuietExempt, isStage, STAGE_LABEL, type Stage } from "@/lib/deal-stage"
 import { LOSS_COLL, seedLossReasons } from "@/lib/loss-reason"
 import { DEAL_COLL, closeLost, moveStage } from "@/lib/deal-actions"
 
@@ -8,7 +8,7 @@ import { DEAL_COLL, closeLost, moveStage } from "@/lib/deal-actions"
  * งานรายวันของไปป์ไลน์ (เรียกจาก /api/cron/deals)
  * 1) ดีลพักติดตามที่เลยวันนัด → แจ้งเซลล์
  * 2) ดีลที่ยังไม่จบและเงียบเกิน 30 วัน → ปิดอัตโนมัติพร้อมเหตุผลของระบบ แล้วให้เซลล์มาระบุเหตุผลจริง
- *    (ยกเว้นขั้นส่งมอบ เพราะกำลังรอครบ 90 วันตามปกติ)
+ *    (ยกเว้นตั้งแต่ขั้นวางจองแล้วขึ้นไป — ลูกค้าวางเงินแล้ว · ดีลที่แอดมินต่ออายุไว้ ปิดเมื่อครบวันต่ออายุ)
  * 3) ดีลที่ส่งมอบครบ 90 วัน → ขยับเป็นครบ 90 วันแรกให้เอง
  * อีเมลยังไม่ทำ (ผู้ใช้สั่งข้ามไปก่อน) — แจ้งเตือนไปที่ระบบแจ้งเตือนในแอปแทน
  */
@@ -25,14 +25,15 @@ export interface CronReport {
   errors: string[]
 }
 
-/** ขั้นที่ไม่นับว่า "เงียบ" เพราะกำลังรอตามกระบวนการ — รอรถมาส่งมอบ / รอครบ 90 วัน */
-const QUIET_EXEMPT_STAGES = new Set(["CONTRACT_SIGNED", "DELIVERED"])
-
 const daysBetween = (iso: string | undefined, now: Date) =>
   iso ? Math.floor((now.getTime() - new Date(iso).getTime()) / 86400000) : Infinity
 
 export interface DealForCron {
   stage?: string
+  stageBeforeHold?: string
+  /** แอดมินต่ออายุดีลไว้ (extendDeal) — เวลาที่กด และวันที่ครบกำหนดต่ออายุ */
+  quietExtendedAt?: string
+  quietExtendedUntil?: string
   nextFollowUpDate?: string
   deliveredAt?: string
   lastActivityAt?: string
@@ -51,14 +52,21 @@ export function dealDailyActions(d: DealForCron, now = new Date()) {
     daysBetween(String(d.deliveredAt ?? ""), now) >= DAYS_TO_COMPLETE
   // ดีลที่พักติดตามไว้และยังไม่ถึงวันนัด = รออยู่ตามที่เซลล์ตั้งใจ ไม่ใช่ปล่อยเงียบ
   const waitingOnPlan = stage === "ON_HOLD" && !!d.nextFollowUpDate && String(d.nextFollowUpDate) > today
+  const exempt = isQuietExempt(stage === "ON_HOLD" ? d.stageBeforeHold : stage)
+  // ดีลที่แอดมินต่ออายุ และยังไม่มีใครขยับอะไรหลังจากนั้น → ใช้วันครบกำหนดต่ออายุแทน 30 วัน
+  // มีความเคลื่อนไหวหลังต่ออายุแล้ว = กลับไปนับ 30 วันจากความเคลื่อนไหวล่าสุดตามปกติ
+  const last = String(d.lastActivityAt ?? "")
+  const onExtension = !!d.quietExtendedAt && !!d.quietExtendedUntil && (!last || last <= String(d.quietExtendedAt))
+  const quietTooLong = onExtension
+    ? now.getTime() >= new Date(String(d.quietExtendedUntil)).getTime()
+    : quietDays >= AUTO_CLOSE_DAYS
   return {
     quietDays,
     followUpDue: !closedOrDone && stage === "ON_HOLD" && !!d.nextFollowUpDate && String(d.nextFollowUpDate) <= today,
     complete,
     waitingOnPlan,
-    // ยกเว้นกฎเงียบ 30 วัน: ขั้นที่ "รอของ" ตามปกติ (รอรถ / รอครบ 90 วัน) และดีลที่พักไว้ยังไม่ถึงวันนัด
-    autoClose: !closedOrDone && !complete && !waitingOnPlan
-      && !QUIET_EXEMPT_STAGES.has(stage) && quietDays >= AUTO_CLOSE_DAYS,
+    // ยกเว้นกฎเงียบ 30 วัน: ตั้งแต่วางจองแล้วขึ้นไป (รวมดีลที่พักไว้จากขั้นเหล่านั้น) และดีลที่พักไว้ยังไม่ถึงวันนัด
+    autoClose: !closedOrDone && !complete && !waitingOnPlan && !exempt && quietTooLong,
   }
 }
 
@@ -70,7 +78,7 @@ export async function runDealDailyJobs(db: Db, now = new Date(), opts: { apply?:
   const systemReason = await db.collection(LOSS_COLL).findOne({ code: "NO_ACTIVITY_30D" })
   const deals = await db.collection(DEAL_COLL)
     .find({ stage: { $nin: ["CLOSED_LOST", "COMPLETED_90D"] } })
-    .project({ quotationNo: 1, stage: 1, stageBeforeHold: 1, salesName: 1, salesEmail: 1, lastActivityAt: 1, updatedAt: 1, createdAt: 1, nextFollowUpDate: 1, deliveredAt: 1 })
+    .project({ quotationNo: 1, stage: 1, stageBeforeHold: 1, salesName: 1, salesEmail: 1, lastActivityAt: 1, updatedAt: 1, createdAt: 1, nextFollowUpDate: 1, deliveredAt: 1, quietExtendedAt: 1, quietExtendedUntil: 1 })
     .toArray()
 
   for (const d of deals) {
@@ -98,7 +106,7 @@ export async function runDealDailyJobs(db: Db, now = new Date(), opts: { apply?:
         continue
       }
 
-      // 2) เงียบเกิน 30 วัน → ปิดอัตโนมัติ (ยกเว้นขั้นส่งมอบที่กำลังรอครบ 90 วัน)
+      // 2) เงียบเกิน 30 วัน (หรือครบวันต่ออายุ) → ปิดอัตโนมัติ · ตั้งแต่วางจองแล้วขึ้นไปไม่ปิด
       if (todo.autoClose && systemReason) {
         const r = apply
           ? await closeLost(db, id, SYSTEM, String(systemReason._id),

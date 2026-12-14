@@ -215,6 +215,11 @@ export function missingToAdvance(d: DealFields, from: Stage, now = new Date()): 
 
 export const DAYS_TO_COMPLETE = 90
 export const AUTO_CLOSE_DAYS = 30
+/** แอดมินต่ออายุดีลที่ระบบปิดเพราะเงียบ — เปิดกลับขั้นเดิมและให้เวลาเพิ่มเท่านี้ (ฝ่ายขายขอ 2026-12-14) */
+export const EXTEND_DAYS = 15
+/** ตั้งแต่ "วางจองแล้ว" ขึ้นไป ลูกค้าวางเงินแล้ว — ไม่เข้ากฎเงียบ 30 วัน ไม่ปิดอัตโนมัติ (ฝ่ายขายขอ 2026-12-14) */
+export const QUIET_EXEMPT_FROM: Stage = "RESERVED"
+export const isQuietExempt = (stage?: string) => isStage(stage) && stageIndex(stage) >= stageIndex(QUIET_EXEMPT_FROM)
 
 export function daysSinceDelivery(d: DealFields, now = new Date()): number | null {
   if (!d.deliveredAt) return null

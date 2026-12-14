@@ -45,10 +45,34 @@ describe("งานรายวันของไปป์ไลน์", () => {
     expect(dealDailyActions({ stage: "CONTRACT_SIGNED", lastActivityAt: daysAgo(60) }, NOW).autoClose).toBe(false)
   })
 
-  it("ขั้นอื่นที่ไม่ได้ยกเว้น ยังปิดอัตโนมัติเหมือนเดิม", () => {
-    for (const stage of ["LEAD", "QUALIFIED", "QUOTED", "VIEWING_SCHEDULED", "RESERVED", "TRAINING", "CONTRACT_SCHEDULED"]) {
+  it("ขั้นก่อนวางจอง ยังปิดอัตโนมัติเหมือนเดิม", () => {
+    for (const stage of ["LEAD", "QUALIFIED", "QUOTED", "VIEWING_SCHEDULED"]) {
       expect(dealDailyActions({ stage, lastActivityAt: daysAgo(31) }, NOW).autoClose).toBe(true)
     }
+  })
+
+  it("ตั้งแต่วางจองแล้วขึ้นไป ไม่ปิดอัตโนมัติ แม้เงียบนานแค่ไหน", () => {
+    for (const stage of ["RESERVED", "TRAINING", "CONTRACT_SCHEDULED", "CONTRACT_SIGNED", "DELIVERED"]) {
+      expect(dealDailyActions({ stage, lastActivityAt: daysAgo(120), deliveredAt: daysAgo(10) }, NOW).autoClose).toBe(false)
+    }
+  })
+
+  it("พักติดตามจากขั้นวางจองแล้ว เลยวันนัดมาแล้ว → ยังไม่ปิด แต่ยังเตือนให้ติดตาม", () => {
+    const d = { stage: "ON_HOLD", stageBeforeHold: "RESERVED", nextFollowUpDate: "2026-09-01", lastActivityAt: daysAgo(60) }
+    expect(dealDailyActions(d, NOW).autoClose).toBe(false)
+    expect(dealDailyActions(d, NOW).followUpDue).toBe(true)
+  })
+
+  it("ต่ออายุ 15 วัน: ยังไม่ครบไม่ปิด · ครบแล้วยังเงียบ → ปิดอีกรอบ", () => {
+    const ext = (n: number) => ({ stage: "QUOTED", lastActivityAt: daysAgo(n), quietExtendedAt: daysAgo(n), quietExtendedUntil: daysAgo(n - 15) })
+    expect(dealDailyActions(ext(14), NOW).autoClose).toBe(false)
+    expect(dealDailyActions(ext(15), NOW).autoClose).toBe(true)
+  })
+
+  it("ต่ออายุแล้วมีความเคลื่อนไหว → กลับไปนับ 30 วันจากความเคลื่อนไหวล่าสุด", () => {
+    const d = { stage: "QUOTED", quietExtendedAt: daysAgo(40), quietExtendedUntil: daysAgo(25), lastActivityAt: daysAgo(20) }
+    expect(dealDailyActions(d, NOW).autoClose).toBe(false)
+    expect(dealDailyActions({ ...d, lastActivityAt: daysAgo(30) }, NOW).autoClose).toBe(true)
   })
 
   it("ส่งมอบครบ 90 วัน → ขยับจบให้เอง", () => {
