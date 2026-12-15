@@ -9,6 +9,7 @@ import { appendContractAttachments } from "@/lib/pdf-attachments"
 import { withVehicleDetails } from "@/lib/contract-vehicle"
 import { getCompanyVersion } from "@/lib/company-config"
 import { applyCompany } from "@/lib/contract-pdfmake-helpers"
+import { loadPromoMasters } from "@/lib/promo-master"
 
 export const runtime = "nodejs"
 export const maxDuration = 30
@@ -28,7 +29,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const contract = await withVehicleDetails(db, found as unknown as Record<string, unknown>) as unknown as Contract
 
   const plate = normPlate(contract.licensePlate)
-  const promos = (await db.collection("promotion_master").find({}).toArray()) as unknown as PromoMasterData[]
+  const promos = (await loadPromoMasters(db)) as unknown as PromoMasterData[]
   const promo = promos.find((p) => normPlate(p.licensePlate) === plate) ?? null
 
   // ใช้ชุดข้อมูลบริษัท "เวอร์ชันที่สัญญาจำไว้ตอนสร้าง" — พิมพ์ซ้ำกี่ครั้งก็ได้ชื่อผู้ลงนามชุดเดิม

@@ -14,6 +14,7 @@ import { getCompanyVersion } from "@/lib/company-config"
 import type { Contract } from "@/types"
 import { DOCX_TEMPLATES, normPlate, type DocxType, type PromoMasterData } from "@/lib/contract-docx"
 import { appendDocxAttachments } from "@/lib/docx-attachments"
+import { loadPromoMasters } from "@/lib/promo-master"
 
 const DB = process.env.MONGO_DB ?? "mena_partner"
 
@@ -32,7 +33,7 @@ export async function renderContractDocx(
   const contract = await withVehicleDetails(db, found as unknown as Record<string, unknown>) as unknown as Contract
 
   const plate = normPlate(contract.licensePlate)
-  const promos = (await db.collection("promotion_master").find({}).toArray()) as unknown as PromoMasterData[]
+  const promos = (await loadPromoMasters(db)) as unknown as PromoMasterData[]
   const promo = promos.find((p) => normPlate(p.licensePlate) === plate) ?? null
 
   // ชื่อผู้ลงนาม/พยาน มาจาก master (/admin/company) — ไฟล์ต้นแบบใช้ {sellerSig1} {sellerSig2} {witness1} {witness2}

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import clientPromise from "@/lib/mongo"
 import { promotionSummary } from "@/lib/promotion-summary"
+import { loadPromoMasters } from "@/lib/promo-master"
 
 const DB = process.env.MONGO_DB ?? "mena_partner"
 const norm = (s: string) => (s ?? "").replace(/\s+/g, "").replace(/^สบ\.?/, "").trim()
@@ -14,7 +15,7 @@ export async function GET(req: NextRequest) {
   const plate = req.nextUrl.searchParams.get("plate")?.trim() ?? ""
   const client = await clientPromise
   const db = client.db(DB)
-  const all = await db.collection("promotion_master").find({}).sort({ licensePlate: 1 }).toArray()
+  const all = (await loadPromoMasters(db)).sort((a, b) => String(a.licensePlate ?? "").localeCompare(String(b.licensePlate ?? "")))
 
   // ── ไม่ระบุทะเบียน → array ทั้งหมด (backward-compatible กับ contracts/new) ──
   if (!plate) {

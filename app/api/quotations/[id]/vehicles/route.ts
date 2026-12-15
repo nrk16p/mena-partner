@@ -7,6 +7,7 @@ import { QUOTE_COLL } from "@/lib/quotation"
 import { actorOf } from "@/lib/sales-owner"
 import { normPlate, optionsOf, promote, type VehicleOption } from "@/lib/deal-vehicles"
 import { promotionSummary } from "@/lib/promotion-summary"
+import { loadPromoMasters } from "@/lib/promo-master"
 
 const DB = process.env.MONGO_DB ?? "mena_partner"
 type Ctx = { params: Promise<{ id: string }> }
@@ -57,7 +58,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     const snap = await snapshotFromMaster(db, plate)
     if (!snap) return NextResponse.json({ error: "ไม่พบราคาขายของทะเบียนนี้ใน price list" }, { status: 404 })
     // ของแถมดึงจากโปรฯ ของคันนั้น ถ้าไม่มีใช้ของดีล
-    const promos = await db.collection("promotion_master").find({}).toArray()
+    const promos = await loadPromoMasters(db)
     const promo = promos.find((x) => normPlate(String(x.licensePlate ?? "")) === normPlate(plate))
     const extras = promotionSummary(promo as Record<string, unknown> | undefined) || String(deal.extras ?? "")
     const item: VehicleOption = { ...snap, extras, addedAt: now, addedBy: actor.email }

@@ -7,6 +7,7 @@ import { COMPANY } from "@/lib/contract-pdfmake-helpers"
 import { seg } from "@/lib/pdfmake-printer"
 import type { CatalogConfig } from "@/lib/catalog-config"
 import { promoCopy, type PromoSeg } from "@/lib/promo-copy"
+import { loadPromoMasters } from "@/lib/promo-master"
 
 /**
  * Catalog รายคัน — 1 หน้า A4/คัน (pdfmake, Sarabun, โทนทองเดียวกับใบเสนอราคา)
@@ -61,7 +62,7 @@ export async function loadCatalogVehicles(db: Db, plates?: string[]): Promise<Ca
   const [vehicles, prices, promos, contracts] = await Promise.all([
     db.collection("vehicle_master").find({}).toArray(),
     db.collection("master_price_list").find({}).toArray(),
-    db.collection("promotion_master").find({}).toArray(),
+    loadPromoMasters(db),
     db.collection("contracts").find({ status: "active" }, { projection: { licensePlate: 1 } }).toArray(),
   ])
   const priceBy = new Map(prices.map((p) => [normPlate(p.licensePlate as string), p]))
