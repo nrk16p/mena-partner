@@ -404,6 +404,29 @@ export default function ContractDetailPage() {
     return <Input {...strField(key, type, readOnly)} />
   }
 
+  // ดึงราคาจากหน้าราคาขาย — ดูตัวเลขเก่า/ใหม่ก่อน ยืนยันแล้วจึงบันทึก (server เก็บ log) · ช่องอื่นที่กำลังแก้ในหน้านี้ไม่หาย
+  const [repricing, setRepricing] = useState(false)
+  async function repriceFromPriceList() {
+    setRepricing(true)
+    setError("")
+    try {
+      const pv = await fetch(`/api/contracts/${id}/reprice`)
+      const preview = await pv.json().catch(() => ({}))
+      if (!pv.ok) { setError(preview.error ?? "ดึงราคาไม่สำเร็จ"); return }
+      const changes = (preview.changes ?? []) as { label: string; from: number; to: number }[]
+      if (changes.length === 0) { window.alert(`ตัวเลขในสัญญาตรงกับหน้าราคาขายของ ${preview.licensePlate} แล้ว`); return }
+      if (preview.locked) { setError("สัญญาถูกล็อคอยู่ — ปลดล็อคก่อนจึงจะดึงราคาใหม่ได้"); return }
+      const lines = changes.map((c) => `${c.label}: ${formatMoney(c.from)} → ${formatMoney(c.to)}`).join("\n")
+      if (!window.confirm(`ดึงราคาจากหน้าราคาขายของ ${preview.licensePlate}\n\n${lines}\n\nเงินดาวน์ชำระแล้วคงค่าเดิม · ถ้าพิมพ์หรือเซ็นสัญญาไปแล้ว เอกสารเดิมจะไม่ตรงกับระบบ\nยืนยันบันทึก?`)) return
+      const res = await fetch(`/api/contracts/${id}/reprice`, { method: "POST" })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) { setError(d.error ?? "ดึงราคาไม่สำเร็จ"); return }
+      setForm((p) => p ? { ...p, ...d.set } : p)
+      setSaved(true)
+      setTimeout(() => setSaved(false), 2500)
+    } finally { setRepricing(false) }
+  }
+
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
     if (!form || !isAdmin) return
@@ -916,10 +939,22 @@ export default function ContractDetailPage() {
 
         {step === 1 && (
         <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 p-5">
-          <h2 className="text-sm font-semibold text-zinc-600 dark:text-zinc-400 mb-4">ข้อมูลการเงิน</h2>
+          <div className="flex items-start justify-between gap-3 mb-4">
+            <h2 className="text-sm font-semibold text-zinc-600 dark:text-zinc-400">ข้อมูลการเงิน</h2>
+            {isAdmin && (
+              <button
+                type="button"
+                disabled={repricing}
+                onClick={repriceFromPriceList}
+                className="shrink-0 text-xs font-semibold rounded-lg px-3 py-1.5 border text-blue-700 border-blue-300 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 dark:bg-blue-950/40 dark:border-blue-800 dark:text-blue-300"
+              >
+                {repricing ? "กำลังดึงราคา..." : "ดึงราคาจากหน้าราคาขาย"}
+              </button>
+            )}
+          </div>
           <p className="text-xs text-zinc-500 mb-4">
             กรอกได้เฉพาะ <b>เงินดาวน์ชำระแล้ว</b> · ช่องที่เหลือคำนวณให้อัตโนมัติ
-            ส่วนราคาขาย/เงินดาวน์รวม/จำนวนงวด แก้ที่หน้า <Link href="/price-list" className="underline">ราคาขาย</Link> แล้วกดดึงราคาใหม่
+            ส่วนราคาขาย/เงินดาวน์รวม/จำนวนงวด แก้ที่หน้า <Link href="/price-list" className="underline">ราคาขาย</Link> แล้วกดดึงราคาจากหน้าราคาขาย
           </p>
           <div className="grid grid-cols-2 gap-4">
             {NUM_FIELDS.map(({ key, label }) => {
