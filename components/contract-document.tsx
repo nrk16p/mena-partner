@@ -21,6 +21,7 @@ import {
   thaiDateParts,
   ageFromBirthDate,
   formatNationalId,
+  firstInstallmentDate,
 } from "@/lib/thai-format"
 import { COMPANY_DEFAULT, type CompanyConfig } from "@/lib/company-config"
 import { buyerFullName } from "@/lib/contract-doc"
@@ -125,8 +126,8 @@ function ContractDocumentImpl({
   const dateParts = thaiDateParts(c.contractDate)
   const age = ageFromBirthDate(c.birthDate, c.contractDate)
   const plate = normPlate(c.licensePlate) || c.licensePlate
-  // วันเริ่มชำระงวดแรก = ช่อง "วันที่เริ่มต้น" (startDate) ตรงกับ PDF/Word — เดิมคำนวณจากวันทำสัญญา (สิ้นเดือนถัดไป) ทำให้หน้าตัวอย่างไม่ตรงกับไฟล์ (ผู้ใช้แจ้ง 2026-12-17)
-  const firstPay = c.startDate || null
+  // วันเริ่มชำระงวดแรก = สิ้นเดือนถัดจาก "วันที่เริ่มต้น" (startDate) เช่น เริ่ม 1 ม.ค. → 28 ก.พ. — ตรงกับ PDF/Word (ฝ่ายขายยืนยัน 2026-12-17)
+  const firstPay = firstInstallmentDate(c.startDate)
   const downRemaining =
     c.remainingInstallment ??
     (c.downPayment != null && c.cashDown != null ? c.downPayment - c.cashDown : undefined)

@@ -12,6 +12,7 @@ import {
   thaiDateParts,
   ageFromBirthDate,
   formatNationalId,
+  firstInstallmentDate,
 } from "@/lib/thai-format"
 
 export interface PromoMasterData {
@@ -42,8 +43,8 @@ export function saleDocxData(c: Contract, promo: PromoMasterData | null): Record
   const dp = thaiDateParts(c.contractDate)
   const age = ageFromBirthDate(c.birthDate, c.contractDate)
   const plate = normPlate(c.licensePlate) || c.licensePlate || ""
-  // วันที่เริ่มผ่อนงวดแรก = field startDate (กรอกเอง) — ว่าง = เว้นเส้นประให้เติมมือใน PDF/DOCX
-  const firstPay = c.startDate || null
+  // วันเริ่มผ่อนงวดแรก = สิ้นเดือนถัดจาก startDate (เริ่ม 1 ม.ค. → 28 ก.พ.) — startDate ว่าง = เว้นเส้นประให้เติมมือ (ฝ่ายขายยืนยัน 2026-12-17)
+  const firstPay = firstInstallmentDate(c.startDate)
   const downRemaining =
     c.remainingInstallment ??
     (c.downPayment != null && c.cashDown != null ? c.downPayment - c.cashDown : undefined)
